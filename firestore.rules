@@ -1,0 +1,706 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAllowedAdminEmail(email) {
+      return email is string && email.lower() == 'sullenshades@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerified() &&
+        'email' in request.auth.token &&
+        isAllowedAdminEmail(request.auth.token.email);
+    }
+
+    function isValidFighter(f) {
+      return f in ['marjohn', 'prime', 'damen', 'khen', 'jm'];
+    }
+
+    function isValidGameMode(m) {
+      return m in ['classic', 'raid_boss', 'koth', 'squad_clash', 'sudden_death', 'gun_supply_havoc'];
+    }
+
+    function isValidStatus(s) {
+      return s in ['online', 'in-match', 'offline'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid',
+        'email',
+        'displayName',
+        'photoURL',
+        'role',
+        'onlineStatus',
+        'coins',
+        'wins',
+        'losses',
+        'totalKOs',
+        'matchesPlayed',
+        'favoriteFighter',
+        'matchHistory',
+        'banned',
+        'createdAt',
+        'lastLogin'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'email',
+        'displayName',
+        'nameLocked',
+        'usernameKey',
+        'photoURL',
+        'role',
+        'onlineStatus',
+        'coins',
+        'googleBonusClaimed',
+        'wins',
+        'losses',
+        'totalKOs',
+        'matchesPlayed',
+        'favoriteFighter',
+        'unlockedSkins',
+        'equippedSkins',
+        'unlockedEmotes',
+        'equippedEmotes',
+        'hudLayout',
+        'matchHistory',
+        'banned',
+        'createdAt',
+        'lastLogin'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid.size() <= 128 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64 &&
+      (!('nameLocked' in data) || data.nameLocked is bool) &&
+      (!('usernameKey' in data) || (data.usernameKey is string && data.usernameKey.size() <= 20 && (data.usernameKey.size() == 0 || data.usernameKey.matches('^[a-z0-9_]+$')))) &&
+      (!('nameLocked' in data) || data.nameLocked == false || (
+        data.displayName.size() >= 2 &&
+        data.displayName.size() <= 20 &&
+        'usernameKey' in data &&
+        data.usernameKey.size() >= 2 &&
+        data.usernameKey.size() <= 20 &&
+        data.usernameKey.matches('^[a-z0-9_]+$')
+      )) &&
+      data.photoURL is string && data.photoURL.size() <= 512 &&
+      data.role in ['player', 'admin'] &&
+      isValidStatus(data.onlineStatus) &&
+      data.coins is int && data.coins >= 0 && data.coins <= 10000000 &&
+      (!('googleBonusClaimed' in data) || data.googleBonusClaimed is bool) &&
+      data.wins is int && data.wins >= 0 && data.wins <= 1000000 &&
+      data.losses is int && data.losses >= 0 && data.losses <= 1000000 &&
+      data.totalKOs is int && data.totalKOs >= 0 && data.totalKOs <= 10000000 &&
+      data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 2000000 &&
+      isValidFighter(data.favoriteFighter) &&
+      (!('unlockedSkins' in data) || (data.unlockedSkins is list && data.unlockedSkins.size() <= 30 && (data.unlockedSkins.size() == 0 || data.unlockedSkins[0] is string))) &&
+      (!('equippedSkins' in data) || (data.equippedSkins is map && data.equippedSkins.size() <= 5)) &&
+      (!('unlockedEmotes' in data) || (data.unlockedEmotes is list && data.unlockedEmotes.size() <= 12 && (data.unlockedEmotes.size() == 0 || data.unlockedEmotes[0] is string))) &&
+      (!('equippedEmotes' in data) || (data.equippedEmotes is list && data.equippedEmotes.size() <= 6 && (data.equippedEmotes.size() == 0 || data.equippedEmotes[0] is string))) &&
+      (!('hudLayout' in data) || (
+        data.hudLayout is map &&
+        data.hudLayout.size() <= 4 &&
+        (!('controls' in data.hudLayout) || (data.hudLayout.controls is map && data.hudLayout.controls.size() <= 16))
+      )) &&
+      data.matchHistory is list && data.matchHistory.size() <= 15 &&
+      (data.matchHistory.size() == 0 || data.matchHistory[0] is map) &&
+      data.banned is bool &&
+      data.createdAt is timestamp &&
+      data.lastLogin is timestamp;
+    }
+
+    function isValidSelfCreate(data, userId) {
+      return data.uid == request.auth.uid &&
+        data.uid == userId &&
+        data.role == 'player' &&
+        data.banned == false &&
+        (!('nameLocked' in data) || data.nameLocked == false) &&
+        (!('usernameKey' in data) || data.usernameKey == '') &&
+        ((data.coins == 1000 && 'googleBonusClaimed' in data && data.googleBonusClaimed == true) ||
+         (data.coins == 100 && !('googleBonusClaimed' in data))) &&
+        data.wins == 0 &&
+        data.losses == 0 &&
+        data.totalKOs == 0 &&
+        data.matchesPlayed == 0 &&
+        (!('unlockedSkins' in data) || data.unlockedSkins.size() == 0) &&
+        (!('equippedSkins' in data) || data.equippedSkins.size() == 0) &&
+        (!('unlockedEmotes' in data) || data.unlockedEmotes.size() <= 4) &&
+        (!('equippedEmotes' in data) || data.equippedEmotes.size() <= 6) &&
+        data.matchHistory.size() == 0 &&
+        data.createdAt == request.time &&
+        data.lastLogin == request.time;
+    }
+
+    function isSelfPresenceUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'photoURL',
+        'email',
+        'onlineStatus',
+        'favoriteFighter',
+        'lastLogin'
+      ]) &&
+      incoming().uid == existing().uid &&
+      incoming().createdAt == existing().createdAt &&
+      incoming().lastLogin == request.time &&
+      incoming().role == existing().role &&
+      incoming().banned == existing().banned;
+    }
+
+    function isSelfClaimGoogleBonusUpdate() {
+      return existing().banned == false &&
+        (!('googleBonusClaimed' in existing()) || existing().googleBonusClaimed == false) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'photoURL',
+          'email',
+          'onlineStatus',
+          'coins',
+          'googleBonusClaimed',
+          'lastLogin'
+        ]) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastLogin == request.time &&
+        incoming().role == existing().role &&
+        incoming().banned == existing().banned &&
+        incoming().googleBonusClaimed == true &&
+        incoming().coins == existing().coins + 1000;
+    }
+
+    function isSelfLockPermanentNameUpdate(userId) {
+      return existing().banned == false &&
+        (!('nameLocked' in existing()) || existing().nameLocked == false) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'usernameKey',
+          'nameLocked',
+          'lastLogin'
+        ]) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastLogin == request.time &&
+        incoming().role == existing().role &&
+        incoming().banned == existing().banned &&
+        incoming().nameLocked == true &&
+        incoming().displayName is string &&
+        incoming().displayName.size() >= 2 &&
+        incoming().displayName.size() <= 20 &&
+        incoming().usernameKey is string &&
+        incoming().usernameKey.size() >= 2 &&
+        incoming().usernameKey.size() <= 20 &&
+        incoming().usernameKey.matches('^[a-z0-9_]+$') &&
+        getAfter(/databases/$(database)/documents/usernames/$(incoming().usernameKey)).data.uid == userId &&
+        getAfter(/databases/$(database)/documents/usernames/$(incoming().usernameKey)).data.displayName == incoming().displayName;
+    }
+
+    function isSelfMatchCommitUpdate() {
+      return existing().banned == false &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'onlineStatus',
+          'coins',
+          'wins',
+          'losses',
+          'totalKOs',
+          'matchesPlayed',
+          'favoriteFighter',
+          'matchHistory',
+          'lastLogin'
+        ]) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastLogin == request.time &&
+        incoming().role == existing().role &&
+        incoming().banned == existing().banned &&
+        incoming().coins >= existing().coins &&
+        incoming().coins <= existing().coins + 200 &&
+        incoming().wins >= existing().wins &&
+        incoming().wins <= existing().wins + 1 &&
+        incoming().losses >= existing().losses &&
+        incoming().losses <= existing().losses + 1 &&
+        incoming().totalKOs >= existing().totalKOs &&
+        incoming().totalKOs <= existing().totalKOs + 30 &&
+        incoming().matchesPlayed == existing().matchesPlayed + 1;
+    }
+
+    function isSelfSkinPurchaseUpdate() {
+      return existing().banned == false &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'coins',
+          'unlockedSkins',
+          'lastLogin'
+        ]) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastLogin == request.time &&
+        incoming().role == existing().role &&
+        incoming().banned == existing().banned &&
+        (existing().coins - incoming().coins == 1000 || existing().coins - incoming().coins == 5000) &&
+        incoming().coins >= 0 &&
+        incoming().unlockedSkins is list &&
+        incoming().unlockedSkins.size() == (('unlockedSkins' in existing() ? existing().unlockedSkins.size() : 0) + 1);
+    }
+
+    function isSelfEquipSkinsUpdate() {
+      return existing().banned == false &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'equippedSkins',
+          'lastLogin'
+        ]) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastLogin == request.time &&
+        incoming().role == existing().role &&
+        incoming().banned == existing().banned &&
+        incoming().equippedSkins is map &&
+        incoming().equippedSkins.size() <= 5;
+    }
+
+    function isSelfHudLayoutUpdate() {
+      return existing().banned == false &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'hudLayout',
+          'lastLogin'
+        ]) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastLogin == request.time &&
+        incoming().role == existing().role &&
+        incoming().banned == existing().banned &&
+        incoming().hudLayout is map &&
+        incoming().hudLayout.size() <= 4 &&
+        (!('controls' in incoming().hudLayout) || (incoming().hudLayout.controls is map && incoming().hudLayout.controls.size() <= 16));
+    }
+
+    function isSelfEmotePurchaseUpdate() {
+      return existing().banned == false &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'coins',
+          'unlockedEmotes',
+          'lastLogin'
+        ]) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastLogin == request.time &&
+        incoming().role == existing().role &&
+        incoming().banned == existing().banned &&
+        (existing().coins - incoming().coins) in [500, 750, 1000, 1250, 1500] &&
+        incoming().coins >= 0 &&
+        incoming().unlockedEmotes is list &&
+        incoming().unlockedEmotes.size() <= 12 &&
+        (
+          (!('unlockedEmotes' in existing()) && incoming().unlockedEmotes.size() <= 5) ||
+          ('unlockedEmotes' in existing() && incoming().unlockedEmotes.size() == existing().unlockedEmotes.size() + 1)
+        );
+    }
+
+    function isSelfEquipEmotesUpdate() {
+      return existing().banned == false &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'equippedEmotes',
+          'lastLogin'
+        ]) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastLogin == request.time &&
+        incoming().role == existing().role &&
+        incoming().banned == existing().banned &&
+        incoming().equippedEmotes is list &&
+        incoming().equippedEmotes.size() == 6;
+    }
+
+    function isValidUsernameClaim(data, usernameKey) {
+      return data.keys().hasAll([
+        'usernameKey',
+        'uid',
+        'displayName',
+        'photoURL',
+        'favoriteFighter',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'usernameKey',
+        'uid',
+        'displayName',
+        'photoURL',
+        'favoriteFighter',
+        'createdAt'
+      ]) &&
+      isValidId(data.usernameKey) &&
+      data.usernameKey == usernameKey &&
+      data.usernameKey.size() >= 2 &&
+      data.usernameKey.size() <= 20 &&
+      data.usernameKey.matches('^[a-z0-9_]+$') &&
+      isValidId(data.uid) &&
+      data.uid.size() <= 128 &&
+      data.displayName is string &&
+      data.displayName.size() >= 2 &&
+      data.displayName.size() <= 20 &&
+      data.photoURL is string &&
+      data.photoURL.size() <= 512 &&
+      isValidFighter(data.favoriteFighter) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+        'uid',
+        'displayName',
+        'photoURL',
+        'wins',
+        'totalKOs',
+        'matchesPlayed',
+        'favoriteFighter',
+        'onlineStatus',
+        'currentRoomCode',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'displayName',
+        'photoURL',
+        'wins',
+        'totalKOs',
+        'matchesPlayed',
+        'favoriteFighter',
+        'onlineStatus',
+        'currentRoomCode',
+        'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid.size() <= 128 &&
+      data.uid == userId &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64 &&
+      data.photoURL is string && data.photoURL.size() <= 512 &&
+      data.wins is int && data.wins >= 0 && data.wins <= 1000000 &&
+      data.totalKOs is int && data.totalKOs >= 0 && data.totalKOs <= 10000000 &&
+      data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 2000000 &&
+      isValidFighter(data.favoriteFighter) &&
+      isValidStatus(data.onlineStatus) &&
+      data.currentRoomCode is string && data.currentRoomCode.size() <= 16 &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidFriendRecord(data, friendUid) {
+      return data.keys().hasAll([
+        'friendUid',
+        'displayName',
+        'photoURL',
+        'favoriteFighter',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'friendUid',
+        'displayName',
+        'photoURL',
+        'favoriteFighter',
+        'createdAt'
+      ]) &&
+      isValidId(data.friendUid) &&
+      data.friendUid.size() <= 128 &&
+      data.friendUid == friendUid &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64 &&
+      data.photoURL is string && data.photoURL.size() <= 512 &&
+      isValidFighter(data.favoriteFighter) &&
+      data.createdAt == request.time;
+    }
+
+    function isValidFriendRequest(data, requestId) {
+      return data.keys().hasAll([
+        'requestId',
+        'fromUid',
+        'fromName',
+        'fromPhotoURL',
+        'toUid',
+        'toName',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'requestId',
+        'fromUid',
+        'fromName',
+        'fromPhotoURL',
+        'toUid',
+        'toName',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.requestId) &&
+      data.requestId == requestId &&
+      isValidId(data.fromUid) && data.fromUid.size() <= 128 &&
+      isValidId(data.toUid) && data.toUid.size() <= 128 &&
+      data.fromUid != data.toUid &&
+      data.requestId == data.fromUid + '_' + data.toUid &&
+      data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 64 &&
+      data.fromPhotoURL is string && data.fromPhotoURL.size() <= 512 &&
+      data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 64 &&
+      data.status in ['pending', 'accepted', 'declined'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidRoomInvite(data, inviteId) {
+      return data.keys().hasAll([
+        'inviteId',
+        'kind',
+        'fromUid',
+        'fromName',
+        'fromPhotoURL',
+        'toUid',
+        'toName',
+        'roomCode',
+        'gameMode',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'inviteId',
+        'kind',
+        'fromUid',
+        'fromName',
+        'fromPhotoURL',
+        'toUid',
+        'toName',
+        'roomCode',
+        'gameMode',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.inviteId) &&
+      data.inviteId.size() <= 128 &&
+      data.inviteId == inviteId &&
+      data.kind in ['invite', 'join_request'] &&
+      isValidId(data.fromUid) && data.fromUid.size() <= 128 &&
+      isValidId(data.toUid) && data.toUid.size() <= 128 &&
+      data.fromUid != data.toUid &&
+      data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 64 &&
+      data.fromPhotoURL is string && data.fromPhotoURL.size() <= 512 &&
+      data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 64 &&
+      data.roomCode is string && data.roomCode.size() <= 16 &&
+      isValidGameMode(data.gameMode) &&
+      data.status in ['pending', 'accepted', 'declined', 'expired'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && userId.size() <= 128 && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        userId.size() <= 128 &&
+        isVerified() &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        isValidSelfCreate(incoming(), userId);
+      allow update: if isValidId(userId) &&
+        userId.size() <= 128 &&
+        isVerified() &&
+        isValidUserProfile(incoming()) && (
+          (isAdmin() &&
+            incoming().uid == existing().uid &&
+            incoming().createdAt == existing().createdAt) ||
+          (isOwner(userId) && (
+            isSelfPresenceUpdate() ||
+            isSelfClaimGoogleBonusUpdate() ||
+            isSelfLockPermanentNameUpdate(userId) ||
+            isSelfMatchCommitUpdate() ||
+            isSelfSkinPurchaseUpdate() ||
+            isSelfEquipSkinsUpdate() ||
+            isSelfHudLayoutUpdate() ||
+            isSelfEmotePurchaseUpdate() ||
+            isSelfEquipEmotesUpdate()
+          ))
+        );
+      allow delete: if isValidId(userId) && userId.size() <= 128 && isAdmin();
+
+      match /friends/{friendUid} {
+        allow get: if isValidId(userId) && isValidId(friendUid) && isSignedIn() && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+        allow create: if isValidId(userId) &&
+          isValidId(friendUid) &&
+          userId.size() <= 128 &&
+          friendUid.size() <= 128 &&
+          userId != friendUid &&
+          isVerified() &&
+          isValidFriendRecord(incoming(), friendUid) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          exists(/databases/$(database)/documents/users/$(friendUid)) && (
+            isOwner(userId) ||
+            (request.auth.uid == friendUid &&
+              getAfter(/databases/$(database)/documents/friendRequests/$(userId + '_' + friendUid)).data.status == 'accepted')
+          );
+        allow update: if false;
+        allow delete: if isValidId(userId) &&
+          isValidId(friendUid) &&
+          isVerified() &&
+          (isOwner(userId) || request.auth.uid == friendUid);
+      }
+    }
+
+    match /usernames/{usernameKey} {
+      allow get: if isValidId(usernameKey) &&
+        usernameKey.size() >= 2 &&
+        usernameKey.size() <= 20 &&
+        isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(usernameKey) &&
+        usernameKey.size() >= 2 &&
+        usernameKey.size() <= 20 &&
+        usernameKey.matches('^[a-z0-9_]+$') &&
+        isVerified() &&
+        isValidUsernameClaim(incoming(), usernameKey) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        !exists(/databases/$(database)/documents/usernames/$(usernameKey)) &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.nameLocked == true &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameKey == usernameKey;
+      allow update: if false;
+      allow delete: if isValidId(usernameKey) && usernameKey.size() <= 20 && isAdmin();
+    }
+
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId) && userId.size() <= 128 && isSignedIn();
+      allow list: if isSignedIn() && existing().wins >= 0;
+      allow create: if isValidId(userId) &&
+        userId.size() <= 128 &&
+        isVerified() &&
+        isOwner(userId) &&
+        isValidLeaderboardEntry(incoming(), userId) &&
+        exists(/databases/$(database)/documents/users/$(userId)) &&
+        (!('nameLocked' in getAfter(/databases/$(database)/documents/users/$(userId)).data) ||
+          getAfter(/databases/$(database)/documents/users/$(userId)).data.nameLocked == false ||
+          incoming().displayName == getAfter(/databases/$(database)/documents/users/$(userId)).data.displayName);
+      allow update: if isValidId(userId) &&
+        userId.size() <= 128 &&
+        isVerified() &&
+        isValidLeaderboardEntry(incoming(), userId) && (
+          isAdmin() ||
+          (isOwner(userId) &&
+            incoming().uid == existing().uid &&
+            incoming().wins >= existing().wins &&
+            incoming().totalKOs >= existing().totalKOs &&
+            incoming().matchesPlayed >= existing().matchesPlayed &&
+            (!('nameLocked' in getAfter(/databases/$(database)/documents/users/$(userId)).data) ||
+              getAfter(/databases/$(database)/documents/users/$(userId)).data.nameLocked == false ||
+              incoming().displayName == getAfter(/databases/$(database)/documents/users/$(userId)).data.displayName))
+        );
+      allow delete: if isValidId(userId) && userId.size() <= 128 && isAdmin();
+    }
+
+    match /friendRequests/{requestId} {
+      allow get: if isValidId(requestId) &&
+        isSignedIn() &&
+        ((resource == null &&
+          (requestId.matches('^' + request.auth.uid + '_.*') || requestId.matches('.*_' + request.auth.uid + '$'))) ||
+         (resource != null && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid)));
+      allow list: if isSignedIn() && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow create: if isValidId(requestId) &&
+        isVerified() &&
+        isValidFriendRequest(incoming(), requestId) &&
+        incoming().fromUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(incoming().fromUid)) &&
+        exists(/databases/$(database)/documents/users/$(incoming().toUid));
+      allow update: if isValidId(requestId) &&
+        isVerified() &&
+        isValidFriendRequest(incoming(), requestId) &&
+        incoming().requestId == existing().requestId &&
+        incoming().fromUid == existing().fromUid &&
+        incoming().toUid == existing().toUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (existing().toUid == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status in ['accepted', 'declined'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (existing().fromUid == request.auth.uid &&
+            existing().status == 'declined' &&
+            incoming().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'fromName', 'fromPhotoURL', 'toName', 'updatedAt']))
+        );
+      allow delete: if isValidId(requestId) &&
+        isVerified() &&
+        (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
+
+    match /roomInvites/{inviteId} {
+      allow get: if isValidId(inviteId) &&
+        inviteId.size() <= 128 &&
+        isSignedIn() &&
+        (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow list: if isSignedIn() && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow create: if isValidId(inviteId) &&
+        inviteId.size() <= 128 &&
+        isVerified() &&
+        isValidRoomInvite(incoming(), inviteId) &&
+        incoming().fromUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        ((incoming().kind == 'invite' && incoming().roomCode.size() >= 4) ||
+         incoming().kind == 'join_request') &&
+        exists(/databases/$(database)/documents/users/$(incoming().fromUid)) &&
+        exists(/databases/$(database)/documents/users/$(incoming().toUid));
+      allow update: if isValidId(inviteId) &&
+        inviteId.size() <= 128 &&
+        isVerified() &&
+        isValidRoomInvite(incoming(), inviteId) &&
+        incoming().inviteId == existing().inviteId &&
+        incoming().kind == existing().kind &&
+        incoming().fromUid == existing().fromUid &&
+        incoming().toUid == existing().toUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status == 'pending' && (
+          (existing().toUid == request.auth.uid &&
+            incoming().status in ['accepted', 'declined'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'roomCode', 'gameMode', 'updatedAt'])) ||
+          (existing().fromUid == request.auth.uid &&
+            incoming().status == 'expired' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isValidId(inviteId) &&
+        inviteId.size() <= 128 &&
+        isVerified() &&
+        (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && adminId.size() <= 128 && isAdmin();
+      allow list, write: if false;
+    }
+  }
+}
